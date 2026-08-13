@@ -1,0 +1,1099 @@
+*&---------------------------------------------------------------------*
+*& Module Pool      ZMP_INVENTORY_SYSTEM
+*&---------------------------------------------------------------------*
+
+PROGRAM zmp_inventory_system.
+
+TYPE-POOLS: lvc.
+
+*---------------------------------------------------------------------*
+* GLOBAL VARIABLES
+*---------------------------------------------------------------------*
+DATA:
+  gv_del_pid   TYPE zproduct_master-product_id,
+  gv_del_name  TYPE zproduct_master-product_name,
+  gv_del_qty   TYPE zproduct_master-stock,
+  gv_del_price TYPE char10.
+
+DATA:
+  gv_pid   TYPE zproduct_master-product_id,
+  gv_pname TYPE zproduct_master-product_name,
+  gv_qty   TYPE zproduct_master-stock,
+  gv_price TYPE char10,
+  lv_price TYPE zproduct_master-price.
+
+DATA:
+  gv_reqid      TYPE zpurchase_req-req_id,
+  gv_pr_pid     TYPE zpurchase_req-product_id,
+  gv_pr_qty     TYPE zpurchase_req-quantity,
+  gv_pr_status  TYPE zpurchase_req-status,
+  gv_created_by TYPE zpurchase_req-created_by.
+
+TABLES: zproduct_master,
+        zvendor_master,
+        zpurchase_req.
+
+DATA:
+  gt_products TYPE TABLE OF zproduct_master,
+  gs_product  TYPE zproduct_master.
+
+DATA:
+  gt_vendors TYPE TABLE OF zvendor_master,
+  gs_vendor  TYPE zvendor_master.
+
+DATA:
+  go_container TYPE REF TO cl_gui_custom_container,
+  go_alv       TYPE REF TO cl_gui_alv_grid.
+
+DATA:
+  gt_pr TYPE TABLE OF zpurchase_req,
+  gs_pr TYPE zpurchase_req.
+
+DATA:
+  gt_fcat TYPE lvc_t_fcat,
+  gs_fcat TYPE lvc_s_fcat.
+
+DATA:
+  gv_vid   TYPE zvendor_master-vendor_id,
+  gv_vname TYPE zvendor_master-vendor_name,
+  gv_phone TYPE zvendor_master-phone,
+  gv_email TYPE zvendor_master-email,
+  gv_city  TYPE zvendor_master-city.
+
+DATA:
+  gt_lowstock TYPE TABLE OF zproduct_master.
+
+
+*---------------------------------------------------------------------*
+* START SCREEN
+*---------------------------------------------------------------------*
+START-OF-SELECTION.
+  CALL SCREEN 100.
+
+*---------------------------------------------------------------------*
+* SCREEN 100
+*---------------------------------------------------------------------*
+MODULE status_0100 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0100 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_PROD'.
+      CALL SCREEN 200.
+
+    WHEN 'BTN_VEND'.
+      CALL SCREEN 800.
+
+    WHEN 'BTN_PURC'.
+      CALL SCREEN 900.
+
+
+    WHEN 'BACK' OR 'EXIT'.
+      LEAVE PROGRAM.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 200
+*---------------------------------------------------------------------*
+MODULE status_0200 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0200 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_ADD'.
+      CALL SCREEN 300.
+
+    WHEN 'BTN_VIEW'.
+      CALL SCREEN 400.
+
+    WHEN 'BTN_ALL'.
+      CALL SCREEN 500.
+
+    WHEN 'BTN_BACK'.
+      LEAVE TO SCREEN 100.
+    WHEN 'BTN_UPDATE'.
+      CALL SCREEN 600.
+
+    WHEN 'BTN_DEL'.
+      CALL SCREEN 700.
+
+    WHEN 'BTN_LOW'.
+      CALL SCREEN 960.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 300
+*---------------------------------------------------------------------*
+MODULE status_0300 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0300 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_SAVE'.
+
+      CLEAR zproduct_master.
+
+      lv_price = gv_price.
+
+      zproduct_master-product_id   = gv_pid.
+      zproduct_master-product_name = gv_pname.
+      zproduct_master-stock        = gv_qty.
+      zproduct_master-price        = lv_price.
+
+      INSERT zproduct_master.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Product Saved Successfully' TYPE 'I'.
+
+        CLEAR:
+          gv_pid,
+          gv_pname,
+          gv_qty,
+          gv_price.
+
+      ELSE.
+
+        MESSAGE 'Error Saving Product' TYPE 'E'.
+
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 400
+*---------------------------------------------------------------------*
+MODULE status_0400 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0400 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_DISPLAY'.
+
+      SELECT SINGLE product_id
+                    product_name
+                    stock
+                    price
+        FROM zproduct_master
+        INTO (gv_pid, gv_pname, gv_qty, lv_price)
+        WHERE product_id = gv_pid.
+
+      gv_price = lv_price.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Product Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 500
+*---------------------------------------------------------------------*
+MODULE status_0500 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+  IF go_container IS INITIAL.
+
+    CREATE OBJECT go_container
+      EXPORTING
+        container_name = 'CC_ALV'.
+
+    CREATE OBJECT go_alv
+      EXPORTING
+        i_parent = go_container.
+
+    SELECT *
+      FROM zproduct_master
+      INTO TABLE gt_products.
+
+* Field Catalog
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRODUCT_ID'.
+    gs_fcat-coltext   = 'Product ID'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRODUCT_NAME'.
+    gs_fcat-coltext   = 'Product Name'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRICE'.
+    gs_fcat-coltext   = 'Price'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'STOCK'.
+    gs_fcat-coltext   = 'Stock'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CALL METHOD go_alv->set_table_for_first_display
+      EXPORTING
+        i_save          = 'A'
+      CHANGING
+        it_outtab       = gt_products
+        it_fieldcatalog = gt_fcat.
+
+  ENDIF.
+
+ENDMODULE.
+
+MODULE user_command_0500 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_BACK'.
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 600
+*---------------------------------------------------------------------*
+
+MODULE status_0600 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+ENDMODULE.
+
+MODULE user_command_0600 INPUT.
+
+  CASE sy-ucomm.
+
+*------------------------------------------------------------------*
+* FETCH PRODUCT
+*------------------------------------------------------------------*
+    WHEN 'BTN_FETCH'.
+
+      SELECT SINGLE product_name
+                    stock
+                    price
+        FROM zproduct_master
+        INTO (gv_pname, gv_qty, lv_price)
+        WHERE product_id = gv_pid.
+
+      gv_price = lv_price.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Product Not Found' TYPE 'E'.
+      ENDIF.
+
+*------------------------------------------------------------------*
+* UPDATE PRODUCT
+*------------------------------------------------------------------*
+    WHEN 'BTN_UPDATE'.
+
+      lv_price = gv_price.
+
+      UPDATE zproduct_master
+      SET product_name = gv_pname
+          stock        = gv_qty
+          price        = lv_price
+      WHERE product_id = gv_pid.
+
+      IF sy-subrc = 0.
+        MESSAGE 'Product Updated Successfully' TYPE 'I'.
+      ELSE.
+        MESSAGE 'Update Failed' TYPE 'E'.
+      ENDIF.
+
+*------------------------------------------------------------------*
+* BACK
+*------------------------------------------------------------------*
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 700
+*---------------------------------------------------------------------*
+
+MODULE status_0700 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+ENDMODULE.
+
+MODULE user_command_0700 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_FETCH'.
+
+      MESSAGE gv_del_pid TYPE 'I'.
+
+      SELECT SINGLE product_name
+                    stock
+                    price
+        INTO (gv_del_name,
+              gv_del_qty,
+              lv_price)
+        FROM zproduct_master
+        WHERE product_id = gv_del_pid.
+
+      gv_del_price = lv_price.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Product Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_DELETE'.
+
+      DELETE FROM zproduct_master
+      WHERE product_id = gv_del_pid.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Product Deleted Successfully' TYPE 'I'.
+
+        CLEAR:
+          gv_del_pid,
+          gv_del_name,
+          gv_del_qty,
+          gv_del_price.
+
+      ELSE.
+
+        MESSAGE 'Delete Failed' TYPE 'E'.
+
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
+
+MODULE status_0800 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0800 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_VADD'.
+      CALL SCREEN 810.
+
+    WHEN 'BTN_VVIEW'.
+      CALL SCREEN 820.
+
+    WHEN 'BTN_VUPD'.
+      CALL SCREEN 830.
+
+    WHEN 'BTN_VDEL'.
+      CALL SCREEN 840.
+
+    WHEN 'BTN_VALL'.
+      CALL SCREEN 850.
+
+    WHEN 'BTN_BACK'.
+      LEAVE TO SCREEN 100.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 810
+*---------------------------------------------------------------------*
+
+MODULE status_0810 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0810 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_VSAVE'.
+
+      CLEAR zvendor_master.
+
+      zvendor_master-vendor_id   = gv_vid.
+      zvendor_master-vendor_name = gv_vname.
+      zvendor_master-phone       = gv_phone.
+      zvendor_master-email       = gv_email.
+      zvendor_master-city        = gv_city.
+
+      INSERT zvendor_master.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Vendor Saved Successfully' TYPE 'I'.
+
+        CLEAR:
+  gv_vid,
+  gv_vname,
+  gv_phone,
+  gv_email,
+  gv_city.
+
+      ELSE.
+
+        MESSAGE 'Error Saving Vendor' TYPE 'E'.
+
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 800.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 820
+*---------------------------------------------------------------------*
+
+MODULE status_0820 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0820 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_VFETCH'.
+
+      SELECT SINGLE vendor_name
+                    phone
+                    email
+                    city
+        INTO (gv_vname,
+              gv_phone,
+              gv_email,
+              gv_city)
+        FROM zvendor_master
+        WHERE vendor_id = gv_vid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Vendor Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 800.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 830
+*---------------------------------------------------------------------*
+
+MODULE status_0830 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0830 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_VFETCH'.
+
+      SELECT SINGLE vendor_name
+                    phone
+                    email
+                    city
+        INTO (gv_vname,
+              gv_phone,
+              gv_email,
+              gv_city)
+        FROM zvendor_master
+        WHERE vendor_id = gv_vid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Vendor Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_VUPDATE'.
+
+      UPDATE zvendor_master
+      SET vendor_name = gv_vname
+          phone       = gv_phone
+          email       = gv_email
+          city        = gv_city
+      WHERE vendor_id = gv_vid.
+
+      IF sy-subrc = 0.
+        MESSAGE 'Vendor Updated Successfully' TYPE 'I'.
+      ELSE.
+        MESSAGE 'Update Failed' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 800.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 840
+*---------------------------------------------------------------------*
+
+MODULE status_0840 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0840 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_VFETCH'.
+
+      SELECT SINGLE vendor_name
+                    phone
+                    email
+                    city
+        INTO (gv_vname,
+              gv_phone,
+              gv_email,
+              gv_city)
+        FROM zvendor_master
+        WHERE vendor_id = gv_vid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Vendor Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_VDELETE'.
+
+      DELETE FROM zvendor_master
+      WHERE vendor_id = gv_vid.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Vendor Deleted Successfully' TYPE 'I'.
+
+        CLEAR:
+          gv_vid,
+          gv_vname,
+          gv_phone,
+          gv_email,
+          gv_city.
+
+      ELSE.
+
+        MESSAGE 'Delete Failed' TYPE 'E'.
+
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 800.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 850
+*---------------------------------------------------------------------*
+
+MODULE status_0850 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+  IF go_container IS INITIAL.
+
+    CREATE OBJECT go_container
+      EXPORTING
+        container_name = 'CC_VALV'.
+
+    CREATE OBJECT go_alv
+      EXPORTING
+        i_parent = go_container.
+
+    SELECT *
+      FROM zvendor_master
+      INTO TABLE gt_vendors.
+
+    CLEAR gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'VENDOR_ID'.
+    gs_fcat-coltext   = 'Vendor ID'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'VENDOR_NAME'.
+    gs_fcat-coltext   = 'Vendor Name'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PHONE'.
+    gs_fcat-coltext   = 'Phone'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'EMAIL'.
+    gs_fcat-coltext   = 'Email'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'CITY'.
+    gs_fcat-coltext   = 'City'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CALL METHOD go_alv->set_table_for_first_display
+      EXPORTING
+        i_save          = 'A'
+      CHANGING
+        it_outtab       = gt_vendors
+        it_fieldcatalog = gt_fcat.
+
+  ENDIF.
+
+ENDMODULE.
+
+MODULE user_command_0850 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 800.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 900
+*---------------------------------------------------------------------*
+
+MODULE status_0900 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0900 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_PADD'.
+      CALL SCREEN 910.
+
+    WHEN 'BTN_PVIEW'.
+      CALL SCREEN 920.
+
+    WHEN 'BTN_PUPD'.
+      CALL SCREEN 930.
+
+    WHEN 'BTN_PDEL'.
+      CALL SCREEN 940.
+
+    WHEN 'BTN_PALL'.
+      CALL SCREEN 950.
+
+    WHEN 'BTN_BACK'.
+      LEAVE TO SCREEN 100.
+
+  ENDCASE.
+
+ENDMODULE.
+
+MODULE user_command_0910 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_PSAVE'.
+
+      CLEAR zpurchase_req.
+
+      zpurchase_req-req_id     = gv_reqid.
+      zpurchase_req-product_id = gv_pr_pid.
+      zpurchase_req-quantity   = gv_pr_qty.
+      zpurchase_req-status     = gv_pr_status.
+      zpurchase_req-created_by = gv_created_by.
+
+      DATA lv_stock TYPE zproduct_master-stock.
+
+      SELECT SINGLE stock
+        INTO lv_stock
+        FROM zproduct_master
+        WHERE product_id = gv_pr_pid.
+
+      IF lv_stock < 10.
+
+        MESSAGE 'LOW STOCK - REORDER RECOMMENDED' TYPE 'I'.
+
+      ENDIF.
+      INSERT zpurchase_req.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Purchase Request Saved Successfully' TYPE 'I'.
+
+        CLEAR:
+          gv_reqid,
+          gv_pr_pid,
+          gv_pr_qty,
+          gv_pr_status,
+          gv_created_by.
+
+      ELSE.
+
+        MESSAGE 'Insert Failed - Check Duplicate PR ID' TYPE 'E'.
+
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 900.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 920
+*---------------------------------------------------------------------*
+
+MODULE status_0920 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0920 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_PFETCH'.
+
+      SELECT SINGLE product_id
+                    quantity
+                    status
+                    created_by
+        INTO (gv_pr_pid,
+              gv_pr_qty,
+              gv_pr_status,
+              gv_created_by)
+        FROM zpurchase_req
+        WHERE req_id = gv_reqid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Purchase Request Not Found' TYPE 'E'.
+      ENDIF.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 900.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 930
+*---------------------------------------------------------------------*
+
+MODULE status_0930 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0930 INPUT.
+
+  CASE sy-ucomm.
+
+*------------------------------------------------------------------*
+* FETCH PURCHASE REQUEST
+*------------------------------------------------------------------*
+    WHEN 'BTN_PFETCH'.
+
+      SELECT SINGLE product_id
+                    quantity
+                    status
+                    created_by
+        INTO (gv_pr_pid,
+              gv_pr_qty,
+              gv_pr_status,
+              gv_created_by)
+        FROM zpurchase_req
+        WHERE req_id = gv_reqid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Purchase Request Not Found' TYPE 'E'.
+      ENDIF.
+
+*------------------------------------------------------------------*
+* UPDATE PURCHASE REQUEST
+*------------------------------------------------------------------*
+    WHEN 'BTN_PUPDATE'.
+
+      UPDATE zpurchase_req
+      SET product_id = gv_pr_pid
+          quantity   = gv_pr_qty
+          status     = gv_pr_status
+          created_by = gv_created_by
+      WHERE req_id = gv_reqid.
+
+      IF sy-subrc = 0.
+        MESSAGE 'Purchase Request Updated Successfully' TYPE 'I'.
+      ELSE.
+        MESSAGE 'Update Failed' TYPE 'E'.
+      ENDIF.
+
+*------------------------------------------------------------------*
+* BACK
+*------------------------------------------------------------------*
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 900.
+
+  ENDCASE.
+
+ENDMODULE.
+*---------------------------------------------------------------------*
+* SCREEN 940
+*---------------------------------------------------------------------*
+
+MODULE status_0940 OUTPUT.
+  SET PF-STATUS 'MAIN'.
+ENDMODULE.
+
+MODULE user_command_0940 INPUT.
+
+  CASE sy-ucomm.
+
+*------------------------------------------------------------------*
+* FETCH PURCHASE REQUEST
+*------------------------------------------------------------------*
+    WHEN 'BTN_PFETCH'.
+
+      SELECT SINGLE product_id
+                    quantity
+                    status
+                    created_by
+        INTO (gv_pr_pid,
+              gv_pr_qty,
+              gv_pr_status,
+              gv_created_by)
+        FROM zpurchase_req
+        WHERE req_id = gv_reqid.
+
+      IF sy-subrc <> 0.
+        MESSAGE 'Purchase Request Not Found' TYPE 'E'.
+      ENDIF.
+
+*------------------------------------------------------------------*
+* DELETE PURCHASE REQUEST
+*------------------------------------------------------------------*
+    WHEN 'BTN_PDELETE'.
+
+      DELETE FROM zpurchase_req
+      WHERE req_id = gv_reqid.
+
+      IF sy-subrc = 0.
+
+        MESSAGE 'Purchase Request Deleted Successfully' TYPE 'I'.
+
+        CLEAR:
+          gv_reqid,
+          gv_pr_pid,
+          gv_pr_qty,
+          gv_pr_status,
+          gv_created_by.
+
+      ELSE.
+
+        MESSAGE 'Delete Failed' TYPE 'E'.
+
+      ENDIF.
+
+*------------------------------------------------------------------*
+* BACK
+*------------------------------------------------------------------*
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 900.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 950
+*---------------------------------------------------------------------*
+
+MODULE status_0950 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+  IF go_container IS INITIAL.
+
+    CREATE OBJECT go_container
+      EXPORTING
+        container_name = 'CC_PRALV'.
+
+    CREATE OBJECT go_alv
+      EXPORTING
+        i_parent = go_container.
+
+    SELECT *
+      FROM zpurchase_req
+      INTO TABLE gt_pr.
+
+    CLEAR gt_fcat.
+
+*------------------------------------------------------------------*
+* REQ_ID
+*------------------------------------------------------------------*
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'REQ_ID'.
+    gs_fcat-coltext   = 'PR ID'.
+    APPEND gs_fcat TO gt_fcat.
+
+*------------------------------------------------------------------*
+* PRODUCT_ID
+*------------------------------------------------------------------*
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRODUCT_ID'.
+    gs_fcat-coltext   = 'Product ID'.
+    APPEND gs_fcat TO gt_fcat.
+
+*------------------------------------------------------------------*
+* QUANTITY
+*------------------------------------------------------------------*
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'QUANTITY'.
+    gs_fcat-coltext   = 'Quantity'.
+    APPEND gs_fcat TO gt_fcat.
+
+*------------------------------------------------------------------*
+* STATUS
+*------------------------------------------------------------------*
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'STATUS'.
+    gs_fcat-coltext   = 'Status'.
+    APPEND gs_fcat TO gt_fcat.
+
+*------------------------------------------------------------------*
+* CREATED_BY
+*------------------------------------------------------------------*
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'CREATED_BY'.
+    gs_fcat-coltext   = 'Created By'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CALL METHOD go_alv->set_table_for_first_display
+      EXPORTING
+        i_save          = 'A'
+      CHANGING
+        it_outtab       = gt_pr
+        it_fieldcatalog = gt_fcat.
+
+  ENDIF.
+
+ENDMODULE.
+
+MODULE user_command_0950 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 900.
+
+  ENDCASE.
+
+ENDMODULE.
+
+*---------------------------------------------------------------------*
+* SCREEN 960
+*---------------------------------------------------------------------*
+
+MODULE status_0960 OUTPUT.
+
+  SET PF-STATUS 'MAIN'.
+
+  IF go_container IS INITIAL.
+
+    CREATE OBJECT go_container
+      EXPORTING
+        container_name = 'CC_LOWSTK'.
+
+    CREATE OBJECT go_alv
+      EXPORTING
+        i_parent = go_container.
+
+    SELECT *
+      FROM zproduct_master
+      INTO TABLE gt_lowstock
+      WHERE stock < 10.
+
+    CLEAR gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRODUCT_ID'.
+    gs_fcat-coltext   = 'Product ID'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'PRODUCT_NAME'.
+    gs_fcat-coltext   = 'Product Name'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CLEAR gs_fcat.
+    gs_fcat-fieldname = 'STOCK'.
+    gs_fcat-coltext   = 'Current Stock'.
+    APPEND gs_fcat TO gt_fcat.
+
+    CALL METHOD go_alv->set_table_for_first_display
+      EXPORTING
+        i_save          = 'A'
+      CHANGING
+        it_outtab       = gt_lowstock
+        it_fieldcatalog = gt_fcat.
+
+  ENDIF.
+
+ENDMODULE.
+
+MODULE user_command_0960 INPUT.
+
+  CASE sy-ucomm.
+
+    WHEN 'BTN_BACK'.
+
+      LEAVE TO SCREEN 200.
+
+  ENDCASE.
+
+ENDMODULE.
